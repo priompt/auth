@@ -1,9 +1,14 @@
 package authn
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func TestLoadTokens(t *testing.T) {
@@ -102,5 +107,54 @@ func TestLoadTokensRejectsExtraFields(t *testing.T) {
 		if tokens, err := LoadTokens(file); err == nil {
 			t.Errorf("%q: want an error, got %+v", line, tokens)
 		}
+	}
+}
+
+// A bare-date expiry is valid through end of that day UTC (issue #23).
+func TestBareDateExpiryEndOfDay(t *testing.T) {
+	t.Setenv("PRIOMPT_TOKEN", "")
+	today := time.Now().UTC().Format("2006-01-02")
+	yesterday := time.Now().UTC().Add(-24 * time.Hour).Format("2006-01-02")
+	rfc := "2026-06-15T12:30:00Z"
+
+	file := filepath.Join(t.TempDir(), "tokens.txt")
+	content := "today acme " + today + "\n" +
+		"yesterday acme " + yesterday + "\n" +
+		"stamp acme " + rfc + "\n"
+	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tokens, err := LoadTokens(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wantToday, err := time.Parse("2006-01-02", today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantToday = wantToday.Add(24 * time.Hour)
+	if !tokens["today"].Expires.Equal(wantToday) {
+		t.Errorf("today bare date: Expires = %v, want end-of-day %v", tokens["today"].Expires, wantToday)
+	}
+
+	wantRFC, err := time.Parse(time.RFC3339, rfc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tokens["stamp"].Expires.Equal(wantRFC) {
+		t.Errorf("RFC3339 expiry: Expires = %v, want unchanged %v", tokens["stamp"].Expires, wantRFC)
+	}
+
+	ctx := context.Background()
+	if _, err := NewStatic(tokens).Authenticate(ctx, "Bearer today"); err != nil {
+		t.Errorf("token expiring today must authenticate, got %v", err)
+	}
+	_, err = NewStatic(tokens).Authenticate(ctx, "Bearer yesterday")
+	if err == nil {
+		t.Fatal("token expiring yesterday must be rejected")
+	}
+	if st, _ := status.FromError(err); st.Code() != codes.Unauthenticated || st.Message() != "token expired" {
+		t.Errorf("yesterday: got %v, want Unauthenticated: token expired", err)
 	}
 }

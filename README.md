@@ -70,7 +70,10 @@ PRIOMPT_TOKEN=eyJ… priompt list -prefix priompt://acme/ -addr localhost:8443
 ```
 
 Static tokens keep working alongside JWTs — migration is gradual, and local
-development never needs this service at all.
+development never needs this service at all. In the static tokens file
+(`token [org] [expiry] [rw]`), a bare-date expiry (`YYYY-MM-DD`) is valid
+through the end of that day UTC; an RFC 3339 timestamp keeps its exact
+instant.
 
 ## SSO (OIDC) login for humans
 

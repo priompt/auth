@@ -26,14 +26,15 @@ func GenToken() (string, error) {
 // LoadTokens reads bearer tokens, their org scope, an optional expiry, and an
 // optional write grant. PRIOMPT_TOKEN is an admin token (all orgs, never
 // expires, may write). File lines are `token [org] [expiry] [rw]` — org scopes
-// the token to priompt://org/… (blank = admin); expiry is a date (2006-01-02)
-// or RFC3339 timestamp; the keyword `rw` grants write (default is read-only,
-// `ro` is the explicit no-op). Fields after the token are order-independent:
-// `rw`/`ro` is recognized by keyword, a date/timestamp as the expiry, anything
-// else as the org; a second org or expiry is an error. Blank lines, # comment
-// lines, and a trailing `# …` after the token are ignored. An empty file name
-// with no PRIOMPT_TOKEN yields an empty map = auth disabled. To rotate: add the
-// new token, give the old one a near-future expiry, drop it once it lapses.
+// the token to priompt://org/… (blank = admin); expiry is a date (2006-01-02,
+// valid through end of that day UTC) or RFC3339 timestamp; the keyword `rw`
+// grants write (default is read-only, `ro` is the explicit no-op). Fields after
+// the token are order-independent: `rw`/`ro` is recognized by keyword, a
+// date/timestamp as the expiry, anything else as the org; a second org or
+// expiry is an error. Blank lines, # comment lines, and a trailing `# …` after
+// the token are ignored. An empty file name with no PRIOMPT_TOKEN yields an
+// empty map = auth disabled. To rotate: add the new token, give the old one a
+// near-future expiry, drop it once it lapses.
 func LoadTokens(file string) (map[string]Token, error) {
 	tokens := map[string]Token{}
 	if t := os.Getenv("PRIOMPT_TOKEN"); t != "" {
@@ -94,9 +95,12 @@ func isExpiry(s string) bool {
 }
 
 // parseExpiry accepts a bare date (2006-01-02) or an RFC3339 timestamp.
+// A bare date means the token is valid through the end of that day in UTC
+// (exclusive start of the next day). An RFC3339 timestamp keeps its exact
+// instant.
 func parseExpiry(s string) (time.Time, error) {
 	if t, err := time.Parse("2006-01-02", s); err == nil {
-		return t, nil
+		return t.Add(24 * time.Hour), nil
 	}
 	t, err := time.Parse(time.RFC3339, s)
 	if err != nil {
